@@ -508,7 +508,7 @@ details.adv[open] summary::before { content: "▾ "; }
         <div class="fan-auto">
           <div class="txt">
             <b>高温自动</b>
-            <span>室温 ≥ 30.5 ℃ 自动开风扇（2 档 40%），≤ 29.5 ℃ 自动关；手动模式不受温度影响</span>
+            <span id="auto-hint">室温 ≥ 20.5 ℃ 自动开风扇（2 档 40%），≤ 19.5 ℃ 自动关；手动模式不受温度影响</span>
           </div>
           <label class="switch"><input type="checkbox" id="sw-auto" aria-label="高温自动模式"><span class="track"></span></label>
         </div>
@@ -586,7 +586,7 @@ details.adv[open] summary::before { content: "▾ "; }
 
   <footer class="foot">
     DeskHome AI · ESP32-S3 + STM32F103C8 · 浏览器 → <code>WSS MQTT</code> → ESP32（WiFi）→ UART → STM32<br>
-    页面为纯静态文件，托管于 GitHub Pages，无后端服务器 · 每 2 秒自动刷新设备状态
+    页面为纯静态文件，托管于 GitHub Pages，无后端服务器 · 每 1 秒自动刷新设备状态
   </footer>
 </main>
 
@@ -681,13 +681,13 @@ details.adv[open] summary::before { content: "▾ "; }
      ============================================================ */
   var DEVICE_MAC = "f09e9e2158d0";                       // ESP32-S3 WiFi STA MAC（efuse 读取）
   var TOPIC_BASE = "deskhome/" + DEVICE_MAC + "/v1";
-  var T_STATE = TOPIC_BASE + "/state";                    // ESP32 每 2 秒发布（retained）
+  var T_STATE = TOPIC_BASE + "/state";                    // ESP32 每 1 秒发布（retained）
   var T_ACK = TOPIC_BASE + "/ack";                        // 指令回执（QoS1）
   var T_CMD = TOPIC_BASE + "/cmd";                        // 页面下发 DHPC1 指令
   var DEFAULT_WSS = "wss://broker.emqx.io:8084/mqtt";
   var CFG_KEY = "deskhome_cloud_cfg_v1";
-  var STATE_FRESH_MS = 7000;                              // 2 秒一帧，7 秒没新帧视为离线
-  var ACK_TIMEOUT_MS = 6000;
+  var STATE_FRESH_MS = 7000;                              // 1 秒一帧，7 秒没新帧视为离线
+  var ACK_TIMEOUT_MS = 10000;                             // 公网 Broker 偶发抖动时留足回执时间
 
   function loadCfg() {
     try {
@@ -890,7 +890,7 @@ details.adv[open] summary::before { content: "▾ "; }
     var line = "DHPC1 " + seq + " CALL " + cmd + " " + params.join(" ");
     return new Promise(function (resolve) {
       var timer = setTimeout(function () {
-        if (S.pending.delete(seq)) { addLog(meta.label, false, "超时：6 秒无回执"); resolve(false); }
+        if (S.pending.delete(seq)) { addLog(meta.label, false, "超时：10 秒无回执"); resolve(false); }
       }, ACK_TIMEOUT_MS);
       S.pending.set(seq, { resolve: resolve, timer: timer, meta: meta, sentAt: performance.now() });
       net.publish(T_CMD, line);
@@ -954,7 +954,7 @@ details.adv[open] summary::before { content: "▾ "; }
         el.className = "banner"; el.hidden = false; return;
       }
       if (S.offlineFlag || (S.snap && (Date.now() - S.lastStateAt) > STATE_FRESH_MS)) {
-        txt.innerHTML = "已连接云端，但 <b>ESP32 未上报状态</b>：可能已断电，或离开了保存的 WiFi 热点（如热点“(•́ . •̀)”）。设备重新联网后页面会在 2 秒内自动恢复。";
+        txt.innerHTML = "已连接云端，但 <b>ESP32 未上报状态</b>：可能已断电，或离开了保存的 WiFi 热点（如热点“(•́ . •̀)”）。设备重新联网后页面会在几秒内自动恢复。";
         el.className = "banner"; el.hidden = false; return;
       }
       el.hidden = true; return;
@@ -1036,9 +1036,17 @@ details.adv[open] summary::before { content: "▾ "; }
     $("sw-auto").checked = auto;
     $("sw-auto").disabled = !fresh;
     if (!s) { $("fan-big").textContent = "--"; $("fan-sub").textContent = "等待设备上报…"; return; }
+    // 回差 ±0.5℃，阈值直接取快照 field（s[18]，单位 0.1℃），STM32 改阈值页面自动跟着变
+    var th = (typeof s.threshold === "number" && s.threshold >= 1) ? s.threshold : 20;
+    var onT = (th + 0.5).toFixed(1), offT = (th - 0.5).toFixed(1);
+    var hint = $("auto-hint");
+    if (hint && hint.getAttribute("data-th") !== String(th)) {
+      hint.setAttribute("data-th", String(th));
+      hint.textContent = "室温 ≥ " + onT + " ℃ 自动开风扇（2 档 40%），≤ " + offT + " ℃ 自动关；手动模式不受温度影响";
+    }
     if (auto) {
       $("fan-big").textContent = fan.on ? fan.level + " 档" : "待机";
-      $("fan-sub").textContent = "高温自动 · " + (fan.on ? fan.speedPct + "% · " : "") + "≥30.5℃ 开 ≤29.5℃ 关";
+      $("fan-sub").textContent = "高温自动 · " + (fan.on ? fan.speedPct + "% · " : "") + "≥" + onT + "℃ 开 ≤" + offT + "℃ 关";
     } else if (fan.on) {
       $("fan-big").textContent = fan.level + " 档";
       $("fan-sub").textContent = fan.speedPct + "% · " + (WIND_NAME[fan.windMode] || "正常风");
