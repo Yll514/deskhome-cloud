@@ -1115,12 +1115,11 @@ details.adv[open] summary::before { content: "▾ "; }
   /* ============================================================
      9) 交互绑定
      ============================================================ */
-  var busy = {};   // 防止同一控件连点重复下发
+  var busy = {};   // 只在指令「等回执」期间防连点；回执一到立即解锁，避免紧接着的反向点击被吞掉
   function guard(key, fn) {
     if (busy[key]) return;
     busy[key] = true;
-    Promise.resolve(fn()).then(function () { setTimeout(function () { busy[key] = false; }, 250); },
-      function () { busy[key] = false; });
+    Promise.resolve(fn()).then(function () { busy[key] = false; }, function () { busy[key] = false; });
   }
 
   // 灯光开关
