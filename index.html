@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>DeskHome AI · 智能家居云控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563EB'/%3E%3Cpath d='M18 34 32 22l14 12v12a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M27 46V37h10v9' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   DeskHome AI · 公网静态云控制台（蓝白科技风，单文件自包含）
+   数据链路：浏览器 --WSS--> 公共 MQTT Broker <--WiFi-- ESP32-S3 --UART--> STM32
+   ============================================================ */
+:root {
+  --bg: #EFF6FF;
+  --card: #FFFFFF;
+  --primary: #2563EB;
+  --primary-deep: #1D4ED8;
+  --primary-soft: #DBEAFE;
+  --primary-50: #F7FAFF;
+  --text: #172B4D;
+  --muted: #64748B;
+  --border: #D7E3F3;
+  --ok: #0E9F6E;
+  --ok-soft: rgba(14, 159, 110, .09);
+  --warn: #B45309;
+  --warn-soft: rgba(180, 83, 9, .09);
+  --bad: #C2410C;
+  --bad-soft: rgba(194, 65, 12, .09);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --shadow: 0 1px 2px rgba(23, 43, 77, .05), 0 8px 24px rgba(37, 99, 235, .06);
+  --font: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --mono: Consolas, "SFMono-Regular", "Cascadia Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background:
+    radial-gradient(1100px 480px at 108% -12%, rgba(37, 99, 235, .10), transparent 60%),
+    radial-gradient(900px 420px at -8% 0%, rgba(96, 165, 250, .12), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.55;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--primary-soft); color: var(--primary-deep); }
+.svg-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ic {
+  width: 18px; height: 18px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  padding: 11px 22px;
+  background: rgba(255, 255, 255, .9);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.brand-mark {
+  width: 38px; height: 38px; border-radius: 12px; flex: none;
+  background: linear-gradient(135deg, #2563EB 0%, #60A5FA 100%);
+  color: #fff; display: grid; place-items: center;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, .35);
+}
+.brand-mark .ic { width: 21px; height: 21px; stroke-width: 2; }
+.brand h1 { font-size: 15.5px; margin: 0; letter-spacing: .2px; white-space: nowrap; }
+.brand h1 .sep { color: var(--primary); margin: 0 4px; }
+.brand .sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pills { display: flex; flex-wrap: wrap; gap: 7px; margin-left: auto; align-items: center; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; padding: 4px 11px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+  white-space: nowrap; transition: .2s;
+}
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
+.pill.ok { color: var(--ok); border-color: rgba(14, 159, 110, .35); background: var(--ok-soft); }
+.pill.warn { color: var(--warn); border-color: rgba(180, 83, 9, .35); background: var(--warn-soft); }
+.pill.bad { color: var(--bad); border-color: rgba(194, 65, 12, .35); background: var(--bad-soft); }
+.pill.primary { color: var(--primary); border-color: rgba(37, 99, 235, .35); background: var(--primary-soft); }
+.pill .ic { width: 13px; height: 13px; }
+.clock { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 4px 4px; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 32px; height: 32px;
+  border-radius: 10px; border: 1px solid var(--border); background: #fff;
+  color: var(--muted); cursor: pointer; transition: .18s;
+}
+.icon-btn:hover { color: var(--primary); border-color: rgba(37, 99, 235, .4); background: var(--primary-50); }
+.icon-btn.spin .ic { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- 外框 ---------- */
+.wrap { max-width: 1200px; margin: 0 auto; padding: 18px 22px 44px; }
+
+/* ---------- 提示横幅 ---------- */
+.banner {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 11px 14px; margin-bottom: 14px;
+  border-radius: 12px; border: 1px solid rgba(180, 83, 9, .35);
+  background: var(--warn-soft); color: #7C3E07; font-size: 13px;
+}
+.banner.bad { border-color: rgba(194, 65, 12, .35); background: var(--bad-soft); color: #9A3412; }
+.banner .ic { margin-top: 2px; }
+.banner[hidden] { display: none; }
+.banner b { font-weight: 700; }
+.banner code {
+  font-family: var(--mono); font-size: 12px; background: rgba(255, 255, 255, .65);
+  padding: 1px 5px; border-radius: 5px; word-break: break-all;
+}
+.banner .grow { flex: 1; min-width: 0; }
+
+/* ---------- 指标卡 ---------- */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.stat {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 14px 16px 13px;
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  position: relative; overflow: hidden;
+}
+.stat::after {
+  content: ""; position: absolute; right: -26px; top: -26px; width: 86px; height: 86px;
+  border-radius: 50%; background: rgba(37, 99, 235, .06);
+}
+.stat-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.stat-head .ic { width: 16px; height: 16px; color: var(--primary); }
+.stat-val {
+  font-size: 30px; font-weight: 700; letter-spacing: -.5px; line-height: 1.2;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.stat-val small { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.stat-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat.dim .stat-val { color: #94A3B8; }
+
+/* ---------- 主栅格 ---------- */
+.main { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.card {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 18px 18px 16px; min-width: 0;
+}
+.card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.icon-chip {
+  width: 34px; height: 34px; border-radius: 10px; flex: none;
+  display: grid; place-items: center;
+  background: var(--primary-soft); color: var(--primary-deep);
+}
+.icon-chip .ic { width: 19px; height: 19px; }
+.card-head h2 { font-size: 15px; margin: 0; line-height: 1.3; }
+.card-head .note { font-size: 11.5px; color: var(--muted); }
+.card-head .spacer { flex: 1; }
+
+/* ---------- 灯光行 ---------- */
+.room { padding: 12px 0 13px; border-top: 1px solid #EDF3FC; }
+.room:first-of-type { border-top: 0; padding-top: 4px; }
+.room-top { display: flex; align-items: center; gap: 11px; }
+.room-ic {
+  width: 36px; height: 36px; border-radius: 11px; flex: none;
+  display: grid; place-items: center; background: var(--bg); color: var(--muted);
+  border: 1px solid var(--border); transition: .2s;
+}
+.room.is-on .room-ic { background: #FEF3C7; border-color: #FDE68A; color: #D97706; }
+.room.room-ambient.is-on .room-ic { background: #E0E7FF; border-color: #C7D2FE; color: #4F46E5; }
+.room-name { min-width: 0; flex: 1; }
+.room-name b { display: block; font-size: 14px; font-weight: 600; }
+.room-name span { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.room-mid { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-left: 47px; }
+.room-mid output {
+  width: 46px; text-align: right; font-size: 13px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--primary-deep); flex: none;
+}
+.room-mid output.off { color: var(--muted); font-weight: 500; }
+.room-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; padding-left: 47px; }
+.room-extra .hint { font-size: 11.5px; color: var(--muted); }
+
+/* 滑块 */
+input[type=range] {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 22px;
+  background: transparent; cursor: pointer; margin: 0;
+}
+input[type=range]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 999px;
+  background: linear-gradient(to right, var(--primary) var(--p, 50%), #DCE7F7 var(--p, 50%));
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--primary); margin-top: -6px;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, .35); transition: transform .12s;
+}
+input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 999px; background: #DCE7F7; }
+input[type=range]::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--primary); }
+input[type=range]::-moz-range-thumb {
+  width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--primary);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, .35);
+}
+input[type=range]:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 开关 */
+.switch { position: relative; display: inline-flex; align-items: center; flex: none; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.switch .track {
+  width: 46px; height: 26px; border-radius: 999px; background: #CBD8EA; position: relative;
+  transition: background .18s; display: block;
+}
+.switch .track::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 4px rgba(23, 43, 77, .28); transition: transform .18s;
+}
+.switch input:checked + .track { background: var(--primary); }
+.switch input:checked + .track::after { transform: translateX(20px); }
+.switch input:disabled + .track { opacity: .45; cursor: not-allowed; }
+.switch input:focus-visible + .track { outline: 2px solid var(--primary); outline-offset: 2px; }
+.switch .lbl { margin-left: 8px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+
+/* 分段按钮（夜灯 手动/光敏自动） */
+.seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button {
+  border: 0; background: transparent; color: var(--muted); font-size: 12.5px;
+  padding: 4px 12px; border-radius: 8px; cursor: pointer; transition: .15s; white-space: nowrap;
+}
+.seg button[aria-pressed="true"] { background: #fff; color: var(--primary-deep); font-weight: 600; box-shadow: 0 1px 4px rgba(23, 43, 77, .12); }
+.seg button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- 风扇 ---------- */
+.fan-power { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fan-readout { display: flex; align-items: baseline; gap: 8px; margin-right: auto; }
+.fan-readout b { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fan-readout span { font-size: 12.5px; color: var(--muted); }
+.gears { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
+.gear {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 9px 4px 8px; border-radius: 11px; border: 1px solid var(--border);
+  background: #fff; cursor: pointer; transition: .15s; min-width: 0;
+}
+.gear b { font-size: 13.5px; font-weight: 600; }
+.gear small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gear:hover:not(:disabled) { border-color: rgba(37, 99, 235, .45); background: var(--primary-50); }
+.gear[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 5px 14px rgba(37, 99, 235, .3); }
+.gear[aria-pressed="true"] small { color: rgba(255, 255, 255, .82); }
+.gear:disabled { opacity: .5; cursor: not-allowed; }
+.fan-auto {
+  display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap;
+  margin-top: 13px; padding-top: 13px; border-top: 1px solid #EDF3FC;
+}
+.fan-auto .txt { min-width: 0; flex: 1; }
+.fan-auto .txt b { display: block; font-size: 13.5px; font-weight: 600; }
+.fan-auto .txt span { display: block; font-size: 11.5px; color: var(--muted); }
+
+/* ---------- 场景 ---------- */
+.scenes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.scene {
+  display: flex; align-items: flex-start; gap: 10px; text-align: left;
+  padding: 12px 12px 11px; border-radius: 13px; border: 1px solid var(--border);
+  background: #fff; cursor: pointer; transition: .15s; min-width: 0;
+}
+.scene:hover:not(:disabled) { border-color: rgba(37, 99, 235, .45); background: var(--primary-50); transform: translateY(-1px); box-shadow: var(--shadow); }
+.scene:disabled { opacity: .5; cursor: not-allowed; }
+.scene .ic { width: 20px; height: 20px; color: var(--primary); margin-top: 1px; }
+.scene b { display: block; font-size: 14px; font-weight: 600; }
+.scene small { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.45; margin-top: 1px; }
+
+/* ---------- 连接详情 / 日志 ---------- */
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 14px; font-size: 12.5px; margin: 0; }
+.kv dt { color: var(--muted); white-space: nowrap; }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.kv dd.mono { font-family: var(--mono); font-size: 12px; }
+.kv dd.ok { color: var(--ok); }
+.muted { color: var(--muted); }
+details.adv { margin-top: 12px; border-top: 1px solid #EDF3FC; padding-top: 10px; }
+details.adv summary { cursor: pointer; font-size: 12.5px; color: var(--primary-deep); list-style: none; user-select: none; }
+details.adv summary::-webkit-details-marker { display: none; }
+details.adv summary::before { content: "▸ "; }
+details.adv[open] summary::before { content: "▾ "; }
+.adv-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+.adv-form input[type=text] {
+  flex: 1; min-width: 170px; padding: 7px 10px; border-radius: 9px;
+  border: 1px solid var(--border); font: 12px var(--mono); color: var(--text); background: #fff;
+}
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 14px; border-radius: 9px; border: 1px solid var(--primary);
+  background: var(--primary); color: #fff; font-size: 12.5px; cursor: pointer; transition: .15s;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--primary-deep); }
+.btn.ghost { background: #fff; color: var(--primary-deep); border-color: var(--border); }
+.btn.ghost:hover { background: var(--primary-50); border-color: rgba(37, 99, 235, .45); }
+.btn.sm { padding: 5px 10px; font-size: 12px; }
+
+.log { list-style: none; margin: 0; padding: 0; max-height: 236px; overflow-y: auto; }
+.log li {
+  display: flex; align-items: baseline; gap: 9px; padding: 7px 2px;
+  border-top: 1px dashed #E4EDF9; font-size: 12.5px;
+}
+.log li:first-child { border-top: 0; }
+.log .t { color: var(--muted); font-family: var(--mono); font-size: 11.5px; flex: none; font-variant-numeric: tabular-nums; }
+.log .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ok); margin-top: 5px; }
+.log li.fail .dot { background: var(--bad); }
+.log .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.log .res { color: var(--muted); font-size: 11.5px; flex: none; white-space: nowrap; }
+.log li.fail .res { color: var(--bad); }
+.log-empty { padding: 10px 2px; color: var(--muted); font-size: 12.5px; }
+
+.foot { text-align: center; color: var(--muted); font-size: 12px; padding: 22px 10px 0; line-height: 1.8; }
+.foot code { font-family: var(--mono); font-size: 11.5px; }
+
+/* ---------- Toast ---------- */
+.toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.toast {
+  background: #172B4D; color: #fff; font-size: 13px; padding: 9px 16px; border-radius: 999px;
+  box-shadow: 0 10px 28px rgba(23, 43, 77, .3); animation: pop .2s ease-out;
+  max-width: min(92vw, 460px); text-align: center;
+}
+.toast.ok { background: #0B7A55; }
+.toast.bad { background: #B3401A; }
+.toast.warn { background: #92500C; }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 980px) {
+  .main { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .wrap { padding: 14px 14px 36px; }
+  .topbar { padding: 10px 14px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat-val { font-size: 26px; }
+  .brand .sub { display: none; }
+  .clock { display: none; }
+  .room-mid, .room-extra { padding-left: 0; }
+  .card { padding: 15px 14px 14px; }
+  .gears { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- 内联 SVG 图标库（无外链） -->
+<svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol>
+  <symbol id="i-temp" viewBox="0 0 24 24"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 2.7 17.7 8.4a8 8 0 1 1-11.3 0z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9 17.7 6.3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></symbol>
+  <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7a2.5 2.5 0 1 1-2.5 2.5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 9.5h4M17 9.5h4M3 14.5h4M17 14.5h4"/></symbol>
+  <symbol id="i-bed" viewBox="0 0 24 24"><path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8M2 16h20"/><path d="M6 10V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><path d="M12 2v10"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark"><svg class="ic"><use href="#i-home"/></svg></div>
+    <div>
+      <h1>DeskHome AI<span class="sep">·</span>智能家居云控制台</h1>
+      <div class="sub">ESP32-S3 WiFi 直连云端 · 无电脑中转 · 控制 STM32 实灯与风扇</div>
+    </div>
+  </div>
+  <div class="pills">
+    <span class="pill" id="pill-cloud"><svg class="ic"><use href="#i-cloud"/></svg><span>正在连接云端…</span></span>
+    <span class="pill" id="pill-device"><svg class="ic"><use href="#i-chip"/></svg><span>设备状态未知</span></span>
+    <span class="clock" id="clock" aria-hidden="true">--:--:--</span>
+    <button class="icon-btn" id="btn-reconnect" type="button" title="重新连接云端" aria-label="重新连接云端">
+      <svg class="ic"><use href="#i-refresh"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="banner" id="banner" hidden>
+    <svg class="ic"><use href="#i-info"/></svg>
+    <div class="grow" id="banner-text"></div>
+    <button class="btn sm ghost" id="banner-retry" type="button">立即重连</button>
+  </div>
+
+  <!-- 环境概览 -->
+  <section class="stats" aria-label="环境概览">
+    <div class="stat" id="stat-temp">
+      <div class="stat-head"><svg class="ic"><use href="#i-temp"/></svg>温度</div>
+      <div class="stat-val"><span id="v-temp">--</span><small>℃</small></div>
+      <div class="stat-sub" id="s-temp">等待设备上报…</div>
+    </div>
+    <div class="stat" id="stat-humi">
+      <div class="stat-head"><svg class="ic"><use href="#i-drop"/></svg>湿度</div>
+      <div class="stat-val"><span id="v-humi">--</span><small>%</small></div>
+      <div class="stat-sub" id="s-humi">DHT11 实测</div>
+    </div>
+    <div class="stat" id="stat-light">
+      <div class="stat-head"><svg class="ic"><use href="#i-sun"/></svg>环境光照</div>
+      <div class="stat-val"><span id="v-light">--</span><small>%</small></div>
+      <div class="stat-sub" id="s-light">光敏传感器</div>
+    </div>
+    <div class="stat" id="stat-up">
+      <div class="stat-head"><svg class="ic"><use href="#i-clock"/></svg>设备运行</div>
+      <div class="stat-val" style="font-size:22px;padding-top:5px"><span id="v-up">--</span></div>
+      <div class="stat-sub" id="s-up">STM32 上电时长</div>
+    </div>
+  </section>
+
+  <div class="main">
+    <!-- 左列：灯光 + 风扇 -->
+    <div class="col">
+      <section class="card" aria-labelledby="h-lights">
+        <div class="card-head">
+          <div class="icon-chip"><svg class="ic"><use href="#i-bulb"/></svg></div>
+          <div>
+            <h2 id="h-lights">灯光控制</h2>
+            <div class="note">三路实灯 · 常亮 + 亮度调节 · 上电默认关灯</div>
+          </div>
+        </div>
+
+        <div class="room" id="room-living" data-room="living">
+          <div class="room-top">
+            <div class="room-ic"><svg class="ic"><use href="#i-bulb"/></svg></div>
+            <div class="room-name"><b>客厅灯</b><span>PB10 · TIM2_CH3 · 主灯</span></div>
+            <label class="switch"><input type="checkbox" id="sw-living" aria-label="客厅灯开关"><span class="track"></span></label>
+          </div>
+          <div class="room-mid">
+            <input type="range" id="br-living" min="1" max="100" step="1" value="50" aria-label="客厅灯亮度" disabled>
+            <output id="out-living" class="off">--</output>
+          </div>
+        </div>
+
+        <div class="room" id="room-bedroom" data-room="bedroom">
+          <div class="room-top">
+            <div class="room-ic"><svg class="ic"><use href="#i-bulb"/></svg></div>
+            <div class="room-name"><b>卧室灯</b><span>PB1 · TIM3_CH4</span></div>
+            <label class="switch"><input type="checkbox" id="sw-bedroom" aria-label="卧室灯开关"><span class="track"></span></label>
+          </div>
+          <div class="room-mid">
+            <input type="range" id="br-bedroom" min="1" max="100" step="1" value="50" aria-label="卧室灯亮度" disabled>
+            <output id="out-bedroom" class="off">--</output>
+          </div>
+        </div>
+
+        <div class="room room-ambient" id="room-ambient" data-room="ambient">
+          <div class="room-top">
+            <div class="room-ic"><svg class="ic"><use href="#i-moon"/></svg></div>
+            <div class="room-name"><b>夜灯</b><span>PB0 · TIM3_CH3 · 可光敏自动</span></div>
+            <label class="switch"><input type="checkbox" id="sw-ambient" aria-label="夜灯开关"><span class="track"></span></label>
+          </div>
+          <div class="room-mid">
+            <input type="range" id="br-ambient" min="1" max="100" step="1" value="30" aria-label="夜灯亮度" disabled>
+            <output id="out-ambient" class="off">--</output>
+          </div>
+          <div class="room-extra">
+            <div class="seg" role="group" aria-label="夜灯控制方式">
+              <button type="button" id="amb-manual" data-amb-mode="manual" aria-pressed="false" disabled>手动</button>
+              <button type="button" id="amb-auto" data-amb-mode="auto" aria-pressed="false" disabled>光敏自动</button>
+            </div>
+            <span class="hint" id="amb-hint">光敏自动：天黑亮 30%，白天自动灭</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="h-fan">
+        <div class="card-head">
+          <div class="icon-chip"><svg class="ic"><use href="#i-wind"/></svg></div>
+          <div>
+            <h2 id="h-fan">风扇控制</h2>
+            <div class="note">PA0 · TB6612FNG · 5 档 25/40/55/75/100%</div>
+          </div>
+        </div>
+
+        <div class="fan-power">
+          <div class="fan-readout">
+            <b id="fan-big">--</b><span id="fan-sub">等待设备上报…</span>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-fan" aria-label="风扇开关"><span class="track"></span><span class="lbl">电源</span></label>
+        </div>
+
+        <div class="gears" id="gears" role="group" aria-label="风扇档位">
+          <button type="button" class="gear" data-level="1" aria-pressed="false" disabled><b>1 档</b><small>25%</small></button>
+          <button type="button" class="gear" data-level="2" aria-pressed="false" disabled><b>2 档</b><small>40%</small></button>
+          <button type="button" class="gear" data-level="3" aria-pressed="false" disabled><b>3 档</b><small>55%</small></button>
+          <button type="button" class="gear" data-level="4" aria-pressed="false" disabled><b>4 档</b><small>75%</small></button>
+          <button type="button" class="gear" data-level="5" aria-pressed="false" disabled><b>5 档</b><small>100%</small></button>
+        </div>
+
+        <div class="fan-auto">
+          <div class="txt">
+            <b>高温自动</b>
+            <span>室温 ≥ 30.5 ℃ 自动开风扇（2 档 40%），≤ 29.5 ℃ 自动关；手动模式不受温度影响</span>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-auto" aria-label="高温自动模式"><span class="track"></span></label>
+        </div>
+      </section>
+    </div>
+
+    <!-- 右列：场景 + 连接详情 + 日志 -->
+    <div class="col">
+      <section class="card" aria-labelledby="h-scenes">
+        <div class="card-head">
+          <div class="icon-chip"><svg class="ic"><use href="#i-zap"/></svg></div>
+          <div>
+            <h2 id="h-scenes">一键场景</h2>
+            <div class="note">只调整客厅灯与卧室灯，不影响夜灯与风扇</div>
+          </div>
+        </div>
+        <div class="scenes">
+          <button type="button" class="scene" data-scene="0" disabled>
+            <svg class="ic"><use href="#i-home"/></svg>
+            <span><b>回家</b><small>客厅 80% · 卧室关</small></span>
+          </button>
+          <button type="button" class="scene" data-scene="1" disabled>
+            <svg class="ic"><use href="#i-film"/></svg>
+            <span><b>观影</b><small>客厅 25% · 卧室关</small></span>
+          </button>
+          <button type="button" class="scene" data-scene="2" disabled>
+            <svg class="ic"><use href="#i-bed"/></svg>
+            <span><b>睡眠</b><small>客厅关 · 卧室 10%</small></span>
+          </button>
+          <button type="button" class="scene" data-scene="3" disabled>
+            <svg class="ic"><use href="#i-power"/></svg>
+            <span><b>全关</b><small>客厅、卧室都关</small></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="h-info">
+        <div class="card-head">
+          <div class="icon-chip"><svg class="ic"><use href="#i-sliders"/></svg></div>
+          <div>
+            <h2 id="h-info">连接详情</h2>
+            <div class="note">页面经公网 MQTT 与 ESP32 直接通信</div>
+          </div>
+        </div>
+        <dl class="kv">
+          <dt>设备</dt><dd>ESP32-S3 <span class="muted">·</span> STM32F103C8T6</dd>
+          <dt>固件标识</dt><dd class="mono" id="info-mac">f0:9e:9e:21:58:d0</dd>
+          <dt>Broker</dt><dd class="mono" id="info-wss">wss://broker.emqx.io:8084/mqtt</dd>
+          <dt>主题前缀</dt><dd class="mono" id="info-topic">deskhome/f09e9e2158d0/v1</dd>
+          <dt>最后上报</dt><dd id="info-fresh">尚未收到</dd>
+          <dt>指令耗时</dt><dd id="info-rtt">--</dd>
+        </dl>
+        <details class="adv">
+          <summary>高级：自定义 MQTT Broker 地址</summary>
+          <form class="adv-form" id="adv-form">
+            <input type="text" id="adv-wss" spellcheck="false" autocomplete="off" placeholder="wss://broker.emqx.io:8084/mqtt" aria-label="MQTT WebSocket 地址">
+            <button class="btn sm" type="submit">保存并重连</button>
+          </form>
+          <div class="note" style="margin-top:6px">主题固定为 <code>deskhome/f09e9e2158d0/v1/{cmd,ack,state}</code>，需与 ESP32 固件一致。</div>
+        </details>
+      </section>
+
+      <section class="card" aria-labelledby="h-log">
+        <div class="card-head">
+          <div class="icon-chip"><svg class="ic"><use href="#i-list"/></svg></div>
+          <div>
+            <h2 id="h-log">操作记录</h2>
+            <div class="note">每条指令都有 STM32 回执确认</div>
+          </div>
+        </div>
+        <ul class="log" id="log-list"><li class="log-empty">暂无操作记录，点击上方开关或档位试试。</li></ul>
+      </section>
+    </div>
+  </div>
+
+  <footer class="foot">
+    DeskHome AI · ESP32-S3 + STM32F103C8 · 浏览器 → <code>WSS MQTT</code> → ESP32（WiFi）→ UART → STM32<br>
+    页面为纯静态文件，托管于 GitHub Pages，无后端服务器 · 每 2 秒自动刷新设备状态
+  </footer>
+</main>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+     1) 最小 MQTT 3.1.1 over WebSocket 编解码（复用自 pc_gateway/cloud.html）
+     ============================================================ */
+  function encodeRemainingLength(value) {
+    if (!Number.isInteger(value) || value < 0) throw new Error("bad remaining length");
+    var out = [], v = value;
+    do { var d = v % 128; v = Math.floor(v / 128); if (v > 0) d |= 0x80; out.push(d); } while (v > 0);
+    return out;
+  }
+  function encodeString(text) {
+    var raw = new TextEncoder().encode(String(text));
+    var out = new Uint8Array(2 + raw.length);
+    out[0] = (raw.length >> 8) & 0xff; out[1] = raw.length & 0xff; out.set(raw, 2);
+    return out;
+  }
+  function concatBytes(parts) {
+    var total = 0, i;
+    for (i = 0; i < parts.length; i++) total += parts[i].length;
+    var out = new Uint8Array(total), pos = 0;
+    for (i = 0; i < parts.length; i++) { out.set(parts[i], pos); pos += parts[i].length; }
+    return out;
+  }
+  function mqttPacket(firstByte, body) {
+    return concatBytes([new Uint8Array([firstByte]), new Uint8Array(encodeRemainingLength(body.length)), body]);
+  }
+  function mqttConnect(clientId, keepalive) {
+    var ka = (keepalive === undefined ? 60 : keepalive) & 0xffff;
+    var body = concatBytes([
+      encodeString("MQTT"), new Uint8Array([4, 0x02, (ka >> 8) & 0xff, ka & 0xff]), encodeString(clientId || "deskhome-cloud")
+    ]);
+    return mqttPacket(0x10, body);
+  }
+  function mqttSubscribe(topic, packetId) {
+    var pid = (packetId || 1) & 0xffff;
+    return mqttPacket(0x82, concatBytes([new Uint8Array([(pid >> 8) & 0xff, pid & 0xff]), encodeString(topic), new Uint8Array([0])]));
+  }
+  function mqttPublish(topic, payload) {
+    var raw = typeof payload === "string" ? new TextEncoder().encode(payload) : payload;
+    return mqttPacket(0x30, concatBytes([encodeString(topic), raw]));
+  }
+  var MQTT_PINGREQ = new Uint8Array([0xC0, 0x00]);
+  function decodeRemainingLength(bytes, offset) {
+    var value = 0, multiplier = 1, index = offset;
+    for (var i = 0; i < 4; i++) {
+      if (index >= bytes.length) return null;
+      var digit = bytes[index++];
+      value += (digit & 0x7f) * multiplier;
+      if ((digit & 0x80) === 0) return { value: value, next: index };
+      multiplier *= 128;
+    }
+    throw new Error("bad remaining length");
+  }
+  function parsePackets(buffer) {
+    var packets = [], pos = 0;
+    while (pos < buffer.length) {
+      var header = buffer[pos];
+      var decoded = decodeRemainingLength(buffer, pos + 1);
+      if (decoded === null) break;
+      var total = decoded.next + decoded.value;
+      if (total > buffer.length) break;
+      packets.push({ type: header >> 4, flags: header & 0x0f, body: buffer.slice(decoded.next, total) });
+      pos = total;
+    }
+    return { packets: packets, rest: buffer.slice(pos) };
+  }
+  function parsePublish(flags, body) {
+    if (body.length < 2) throw new Error("truncated publish");
+    var topicLen = (body[0] << 8) | body[1];
+    if (body.length < 2 + topicLen) throw new Error("truncated topic");
+    var decoder = new TextDecoder();
+    var topic = decoder.decode(body.slice(2, 2 + topicLen));
+    var pos = 2 + topicLen, qos = (flags >> 1) & 0x03, packetId = null;
+    if (qos > 0) {
+      if (body.length < pos + 2) throw new Error("truncated packet id");
+      packetId = (body[pos] << 8) | body[pos + 1]; pos += 2;
+    }
+    return { topic: topic, payload: decoder.decode(body.slice(pos)), qos: qos, packetId: packetId };
+  }
+  function mqttConnackOk(body) { return body.length >= 2 && body[1] === 0; }
+
+  /* ============================================================
+     2) 常量与配置
+     ============================================================ */
+  var DEVICE_MAC = "f09e9e2158d0";                       // ESP32-S3 WiFi STA MAC（efuse 读取）
+  var TOPIC_BASE = "deskhome/" + DEVICE_MAC + "/v1";
+  var T_STATE = TOPIC_BASE + "/state";                    // ESP32 每 2 秒发布（retained）
+  var T_ACK = TOPIC_BASE + "/ack";                        // 指令回执（QoS1）
+  var T_CMD = TOPIC_BASE + "/cmd";                        // 页面下发 DHPC1 指令
+  var DEFAULT_WSS = "wss://broker.emqx.io:8084/mqtt";
+  var CFG_KEY = "deskhome_cloud_cfg_v1";
+  var STATE_FRESH_MS = 7000;                              // 2 秒一帧，7 秒没新帧视为离线
+  var ACK_TIMEOUT_MS = 6000;
+
+  function loadCfg() {
+    try {
+      var c = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
+      if (c && typeof c.wss === "string" && /^wss?:\/\/\S+$/i.test(c.wss)) return { wss: c.wss };
+    } catch (e) { /* ignore */ }
+    return { wss: DEFAULT_WSS };
+  }
+  var cfg = loadCfg();
+
+  /* ============================================================
+     3) DHPC1 快照解码（36 字节布局同 pc_gateway/tools.py snapshot()）
+     ============================================================ */
+  function decodeSnapshot(hex) {
+    if (typeof hex !== "string" || hex.length !== 72 || !/^[0-9a-fA-F]+$/.test(hex)) return null;
+    var b = new Uint8Array(36), i;
+    for (i = 0; i < 36; i++) b[i] = parseInt(hex.substr(i * 2, 2), 16);
+    function u16(o) { return b[o] | (b[o + 1] << 8); }
+    function s16(o) { return (u16(o) << 16) >> 16; }
+    var flags = u16(0);
+    if (b[34] !== 0 || b[35] !== 0) return null;
+    if (b[2] < 1 || b[2] > 100 || b[4] > 5 || b[5] > 100 || b[6] > 6) return null;
+    var thValid = (flags & 0x0008) !== 0, ltValid = (flags & 0x0010) !== 0, ntcValid = (flags & 0x0200) !== 0;
+    var living = { on: !!b[22], brightness: b[23] };
+    var bedroom = { on: !!b[26], brightness: b[27] };
+    var ambient = { on: !!b[30], brightness: b[31], mode: b[32] === 1 ? "auto" : "manual" };
+    if (living.on !== !!(flags & 0x0001) || living.brightness !== b[2]) return null;
+    return {
+      living: living, bedroom: bedroom, ambient: ambient,
+      rooms: { living: living, bedroom: bedroom, ambient: ambient },
+      fan: { on: !!(flags & 0x0002), level: b[4], speedPct: b[5], windMode: b[6] },
+      autoMode: !!(flags & 0x0004),
+      temp: thValid ? s16(8) / 10 : null,
+      humidity: thValid ? b[7] : null,
+      light: ltValid ? b[10] : null,
+      ntc: ntcValid ? s16(20) / 10 : null,
+      uptime: u16(16), threshold: u16(18) / 10
+    };
+  }
+  function parseReply(text) {
+    var m = /^DHPC1\s+(\d+)\s+(OK|ERR|PONG)(?:\s+(\S+))?\s*$/.exec(String(text || "").trim());
+    if (!m) return null;
+    return { seq: parseInt(m[1], 10), kind: m[2], arg: m[3] || "" };
+  }
+  var ERR_TEXT = {
+    device_offline: "STM32 离线，指令未执行",
+    timeout: "STM32 未在 4 秒内响应",
+    busy: "设备正忙，请稍后重试",
+    protocol_error: "协议错误",
+    invalid_request: "参数不合法",
+    state_mismatch: "回执校验失败"
+  };
+  function errText(code) { return ERR_TEXT[code] || ("执行失败（" + code + "）"); }
+  var WIND_NAME = ["正常风", "自然风", "循环风", "睡眠风", "柔风", "强风", "智能风"];
+  var ROOM_LABEL = { living: "客厅灯", bedroom: "卧室灯", ambient: "夜灯" };
+  var GEAR_PCT = [0, 25, 40, 55, 75, 100];
+  var SCENE_NAME = ["回家", "观影", "睡眠", "全关"];
+
+  /* ============================================================
+     4) 应用状态
+     ============================================================ */
+  var S = {
+    snap: null, lastStateAt: 0, offlineFlag: false,
+    seq: 100 + Math.floor(Math.random() * 800),
+    pending: new Map(), logs: [], rtt: null
+  };
+  function $(id) { return document.getElementById(id); }
+  function pad2(n) { return n < 10 ? "0" + n : "" + n; }
+  function hms(d) { return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()); }
+  function clamp(v, lo, hi) { v = Math.round(Number(v)); return isNaN(v) ? lo : Math.max(lo, Math.min(hi, v)); }
+
+  /* ============================================================
+     5) MQTT 客户端（自动重连 + 心跳看门狗）
+     ============================================================ */
+  var net = {
+    ws: null, online: false, buf: new Uint8Array(0),
+    cid: "dhpage-" + Math.random().toString(36).slice(2, 8),
+    retry: 0, retryTimer: 0, pingTimer: 0, lastRx: 0, lastPingSent: 0,
+    connect: function () {
+      clearTimeout(this.retryTimer);
+      this.teardown();
+      S.cloud = "connecting"; renderPills();
+      var ws;
+      try { ws = new WebSocket(cfg.wss, "mqtt"); } catch (e) { this.scheduleRetry(); return; }
+      ws.binaryType = "arraybuffer";
+      this.ws = ws; this.buf = new Uint8Array(0); this.lastRx = Date.now();
+      var self = this;
+      ws.onopen = function () { try { ws.send(mqttConnect(self.cid, 30)); } catch (e) {} };
+      ws.onmessage = function (ev) { self.onData(new Uint8Array(ev.data)); };
+      ws.onclose = function () { if (self.ws === ws) { self.ws = null; self.onDown(); } };
+      ws.onerror = function () {};
+      clearInterval(this.pingTimer);
+      this.pingTimer = setInterval(function () { self.tick(); }, 4000);
+    },
+    teardown: function () {
+      clearInterval(this.pingTimer);
+      if (this.ws) { var w = this.ws; this.ws = null; try { w.onclose = null; w.close(); } catch (e) {} }
+      if (this.online) { this.online = false; this.failPending("cloud_down"); }
+    },
+    scheduleRetry: function () {
+      clearTimeout(this.retryTimer);
+      var delay = Math.min(8000, Math.round(1200 * Math.pow(1.6, Math.min(this.retry++, 6))));
+      S.cloud = "offline"; renderPills(); renderBanner();
+      var self = this;
+      this.retryTimer = setTimeout(function () { self.connect(); }, delay);
+    },
+    onDown: function () {
+      clearInterval(this.pingTimer);
+      this.online = false;
+      this.failPending("cloud_down");
+      this.scheduleRetry();
+    },
+    failPending: function (why) {
+      S.pending.forEach(function (p, seq) {
+        clearTimeout(p.timer);
+        addLog(p.meta.label, false, why === "cloud_down" ? "云端连接中断" : why);
+        p.resolve(false);
+      });
+      S.pending.clear();
+    },
+    tick: function () {
+      var now = Date.now();
+      if (!this.ws || this.ws.readyState !== 1) return;
+      if (this.online) {
+        if (now - this.lastRx > 75000) { try { this.ws.close(); } catch (e) {} return; }
+        if (now - this.lastPingSent > 20000) { this.lastPingSent = now; try { this.ws.send(MQTT_PINGREQ); } catch (e) {} }
+      }
+    },
+    send: function (bytes) { if (this.ws && this.ws.readyState === 1) { try { this.ws.send(bytes); } catch (e) {} } },
+    publish: function (topic, payload) { this.send(mqttPublish(topic, payload)); },
+    onData: function (bytes) {
+      this.lastRx = Date.now();
+      this.buf = concatBytes([this.buf, bytes]);
+      var parsed;
+      try { parsed = parsePackets(this.buf); } catch (e) { this.buf = new Uint8Array(0); return; }
+      this.buf = parsed.rest;
+      for (var i = 0; i < parsed.packets.length; i++) this.handlePacket(parsed.packets[i]);
+    },
+    handlePacket: function (pkt) {
+      if (pkt.type === 2) {                                  // CONNACK
+        if (!mqttConnackOk(pkt.body)) { try { this.ws.close(); } catch (e) {} return; }
+        this.online = true; this.retry = 0; S.cloud = "online";
+        this.lastRx = Date.now(); this.lastPingSent = 0;
+        this.send(mqttSubscribe(T_STATE, 1));
+        this.send(mqttSubscribe(T_ACK, 2));
+        renderPills(); renderBanner();
+      } else if (pkt.type === 3) {                           // PUBLISH
+        var pub;
+        try { pub = parsePublish(pkt.flags, pkt.body); } catch (e) { return; }
+        if (pub.topic === T_STATE) onStateMessage(pub.payload);
+        else if (pub.topic === T_ACK) onAckMessage(pub.payload);
+      }
+    }
+  };
+
+  /* ============================================================
+     6) 消息处理
+     ============================================================ */
+  function onStateMessage(text) {
+    var r = parseReply(text);
+    if (!r) return;
+    if (r.kind === "OK") {
+      var snap = decodeSnapshot(r.arg);
+      if (!snap) return;
+      S.snap = snap; S.lastStateAt = Date.now(); S.offlineFlag = false;
+      renderAll();
+    } else if (r.kind === "ERR") {
+      // 遗嘱消息（retained）：ESP32 掉线时由 broker 发布
+      S.offlineFlag = true;
+      refreshStatus();
+    }
+  }
+  function onAckMessage(text) {
+    var r = parseReply(text);
+    if (!r || r.kind === "PONG") return;
+    var p = S.pending.get(r.seq);
+    if (!p) return;
+    S.pending.delete(r.seq); clearTimeout(p.timer);
+    var ms = Math.max(1, Math.round(performance.now() - p.sentAt));
+    S.rtt = ms;
+    if (r.kind === "OK") {
+      var snap = decodeSnapshot(r.arg);
+      if (snap) { S.snap = snap; S.lastStateAt = Date.now(); S.offlineFlag = false; renderAll(); }
+      addLog(p.meta.label, true, ms + " ms");
+      p.resolve(true);
+    } else {
+      addLog(p.meta.label, false, errText(r.arg));
+      p.resolve(false);
+    }
+    refreshStatus();
+  }
+
+  /* ============================================================
+     7) 指令生成（DHPC1 CALL：与 pc_gateway/tools.py execute() 完全一致）
+     ============================================================ */
+  function sendCall(cmd, params, meta) {
+    if (!net.online) { toastMsg("云端尚未连接，请稍候或点右上角重连", "bad"); return Promise.resolve(false); }
+    S.seq = (S.seq % 65535) + 1;
+    var seq = S.seq;
+    var line = "DHPC1 " + seq + " CALL " + cmd + " " + params.join(" ");
+    return new Promise(function (resolve) {
+      var timer = setTimeout(function () {
+        if (S.pending.delete(seq)) { addLog(meta.label, false, "超时：6 秒无回执"); resolve(false); }
+      }, ACK_TIMEOUT_MS);
+      S.pending.set(seq, { resolve: resolve, timer: timer, meta: meta, sentAt: performance.now() });
+      net.publish(T_CMD, line);
+    });
+  }
+  function roomIndex(room) { return room === "living" ? 0 : room === "bedroom" ? 1 : 2; }
+  function setRoomLight(room, on, brightness, mode, label) {
+    var s = S.snap; if (!s) return Promise.resolve(false);
+    var cur = s.rooms[room];
+    var b = clamp(brightness == null ? cur.brightness : brightness, 1, 100);
+    var m = 0;
+    if (room === "ambient") m = (mode == null ? cur.mode : mode) === "auto" ? 1 : 0;
+    return sendCall(8, [roomIndex(room), on ? 1 : 0, b, m], { label: label || (ROOM_LABEL[room] + (on ? " 开 " : " 关 ") + b + "%") });
+  }
+  function setFanPower(on) {
+    var s = S.snap; if (!s) return Promise.resolve(false);
+    var lv = s.fan.level >= 1 && s.fan.level <= 5 ? s.fan.level : 1;
+    if (on) return sendCall(3, [1, lv, -1, 0], { label: "风扇 开（" + lv + " 档 " + GEAR_PCT[lv] + "%）" });
+    return sendCall(3, [0, -1, -1, -1], { label: "风扇 关" });
+  }
+  function setFanLevel(level) {
+    var lv = clamp(level, 1, 5);
+    return sendCall(3, [1, lv, -1, 0], { label: "风扇 " + lv + " 档（" + GEAR_PCT[lv] + "%）" });
+  }
+  function setAutoMode(auto) {
+    return sendCall(5, [auto ? 1 : 0, -1, -1, -1], { label: auto ? "风扇 切到高温自动" : "风扇 切回手动" });
+  }
+  function applyScene(idx) {
+    idx = clamp(idx, 0, 3);
+    return sendCall(9, [idx, -1, -1, -1], { label: "场景 · " + SCENE_NAME[idx] });
+  }
+
+  /* ============================================================
+     8) 渲染
+     ============================================================ */
+  function isFresh() { return !!S.snap && !S.offlineFlag && (Date.now() - S.lastStateAt) < STATE_FRESH_MS; }
+  function canControl() { return net.online && isFresh(); }
+  function fmtUptime(sec) {
+    sec = Math.max(0, sec | 0);
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    if (h > 0) return h + " 小时 " + m + " 分";
+    if (m > 0) return m + " 分 " + s + " 秒";
+    return s + " 秒";
+  }
+
+  function renderPills() {
+    var pc = $("pill-cloud");
+    pc.className = "pill " + (net.online ? "ok" : (S.cloud === "connecting" ? "primary" : "bad"));
+    pc.lastElementChild.textContent = net.online ? "云端已连接" : (S.cloud === "connecting" ? "正在连接云端…" : "云端断开，重连中…");
+    var pd = $("pill-device");
+    var fresh = net.online && isFresh();
+    if (!net.online) { pd.className = "pill"; pd.lastElementChild.textContent = "设备状态未知"; }
+    else if (fresh) { pd.className = "pill ok"; pd.lastElementChild.textContent = "设备在线"; }
+    else { pd.className = "pill bad"; pd.lastElementChild.textContent = "设备离线"; }
+  }
+  function renderBanner() {
+    var el = $("banner"), txt = $("banner-text");
+    if (net.online) {
+      if (!isFresh() && S.snap === null) {
+        txt.innerHTML = "已连接云端 Broker，正在等待 ESP32 上报状态…（设备上电后约 3 秒内出现数据）";
+        el.className = "banner"; el.hidden = false; return;
+      }
+      if (S.offlineFlag || (S.snap && (Date.now() - S.lastStateAt) > STATE_FRESH_MS)) {
+        txt.innerHTML = "已连接云端，但 <b>ESP32 未上报状态</b>：可能已断电，或离开了保存的 WiFi 热点（如热点“(•́ . •̀)”）。设备重新联网后页面会在 2 秒内自动恢复。";
+        el.className = "banner"; el.hidden = false; return;
+      }
+      el.hidden = true; return;
+    }
+    if (S.cloud === "offline" && Date.now() - startedAt > 3500) {
+      txt.innerHTML = "无法连接云端 Broker <code>" + escapeHtml(cfg.wss) + "</code>。若本机开着代理 / VPN（如 Clash、v2ray），请把 <code>broker.emqx.io</code> 设为直连（DIRECT）或暂时关闭代理后点“立即重连”。";
+      el.className = "banner bad"; el.hidden = false; return;
+    }
+    el.hidden = true;
+  }
+  function escapeHtml(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+  function setRange(sel, value) {
+    var el = $(sel);
+    el.value = value;
+    el.style.setProperty("--p", clamp(value, 1, 100) + "%");
+  }
+
+  function renderStats() {
+    var s = S.snap;
+    var has = !!s;
+    var temp = has && s.temp !== null ? s.temp.toFixed(1) : "--";
+    var humi = has && s.humidity !== null ? String(s.humidity) : "--";
+    var light = has && s.light !== null ? String(s.light) : "--";
+    $("v-temp").textContent = temp;
+    $("v-humi").textContent = humi;
+    $("v-light").textContent = light;
+    $("s-temp").textContent = has ? (s.temp !== null ? "DHT11 实测 · " + (s.temp >= 30.5 ? "偏热" : s.temp <= 15 ? "偏凉" : "体感舒适") : "DHT11 数据无效") : "等待设备上报…";
+    $("s-humi").textContent = has ? (s.humidity !== null ? "DHT11 实测 · 相对湿度" : "DHT11 数据无效") : "DHT11 相对湿度";
+    $("s-light").textContent = has ? (s.light !== null ? "光敏 ADC 换算" : "光敏数据无效") : "光敏传感器";
+    $("v-up").textContent = has ? fmtUptime(s.uptime) : "--";
+    $("s-up").textContent = has ? "STM32 上电时长" : "STM32 上电时长";
+    ["stat-temp", "stat-humi", "stat-light", "stat-up"].forEach(function (id, i) {
+      var ok = has && [s.temp, s.humidity, s.light, s.uptime][i] !== null;
+      $(id).classList.toggle("dim", !ok);
+    });
+  }
+
+  function renderLights() {
+    var s = S.snap, fresh = canControl();
+    ["living", "bedroom", "ambient"].forEach(function (room) {
+      var cur = s ? s.rooms[room] : null;
+      var row = $("room-" + room);
+      var sw = $("sw-" + room), br = $("br-" + room), out = $("out-" + room);
+      var isOn = !!(cur && cur.on);
+      row.classList.toggle("is-on", isOn);
+      sw.checked = isOn;
+      var autoNight = room === "ambient" && cur && cur.mode === "auto";
+      sw.disabled = !fresh || autoNight;
+      sw.title = autoNight ? "光敏自动模式下，开关由光敏传感器决定；切到“手动”可手动开关" : "";
+      var brVal = cur ? cur.brightness : (room === "ambient" ? 30 : 50);
+      setRange("br-" + room, brVal);
+      br.disabled = !fresh;
+      out.textContent = cur ? brVal + "%" : "--";
+      out.classList.toggle("off", !isOn);
+    });
+    var amb = s ? s.ambient : null;
+    var ambAuto = !!amb && amb.mode === "auto";
+    $("amb-manual").setAttribute("aria-pressed", String(!!amb && !ambAuto));
+    $("amb-auto").setAttribute("aria-pressed", String(ambAuto));
+    $("amb-manual").disabled = !fresh;
+    $("amb-auto").disabled = !fresh;
+    $("amb-hint").textContent = ambAuto
+      ? "光敏自动中：天黑自动亮 " + (amb ? amb.brightness : 30) + "%，白天自动灭"
+      : "手动模式：开关与亮度都由你决定";
+  }
+
+  function renderFan() {
+    var s = S.snap, fresh = canControl();
+    var fan = s ? s.fan : null, auto = !!(s && s.autoMode);
+    var gears = document.querySelectorAll("#gears .gear");
+    for (var i = 0; i < gears.length; i++) {
+      var lv = parseInt(gears[i].getAttribute("data-level"), 10);
+      gears[i].setAttribute("aria-pressed", String(!!fan && fan.on && fan.level === lv));
+      gears[i].disabled = !fresh || auto;
+    }
+    $("sw-fan").checked = !!(fan && fan.on);
+    $("sw-fan").disabled = !fresh || auto;
+    $("sw-auto").checked = auto;
+    $("sw-auto").disabled = !fresh;
+    if (!s) { $("fan-big").textContent = "--"; $("fan-sub").textContent = "等待设备上报…"; return; }
+    if (auto) {
+      $("fan-big").textContent = fan.on ? fan.level + " 档" : "待机";
+      $("fan-sub").textContent = "高温自动 · " + (fan.on ? fan.speedPct + "% · " : "") + "≥30.5℃ 开 ≤29.5℃ 关";
+    } else if (fan.on) {
+      $("fan-big").textContent = fan.level + " 档";
+      $("fan-sub").textContent = fan.speedPct + "% · " + (WIND_NAME[fan.windMode] || "正常风");
+    } else {
+      $("fan-big").textContent = "关闭";
+      $("fan-sub").textContent = "手动模式 · 点档位或打开电源";
+    }
+  }
+
+  function renderScenes() {
+    var ok = canControl();
+    var list = document.querySelectorAll(".scene");
+    for (var i = 0; i < list.length; i++) list[i].disabled = !ok;
+  }
+
+  function renderInfo() {
+    $("info-wss").textContent = cfg.wss;
+    $("info-topic").textContent = TOPIC_BASE;
+    $("info-rtt").textContent = S.rtt === null ? "--" : (S.rtt + " ms（含 ESP32→STM32 串口往返）");
+    $("adv-wss").value = cfg.wss;
+    updateFreshText();
+  }
+  function updateFreshText() {
+    var el = $("info-fresh");
+    if (!S.snap) { el.textContent = "尚未收到"; el.className = "muted"; return; }
+    var age = Math.max(0, (Date.now() - S.lastStateAt) / 1000);
+    if (S.offlineFlag) { el.textContent = "设备已离线（收到离线遗嘱）"; el.className = "muted"; return; }
+    if (age > STATE_FRESH_MS / 1000) { el.textContent = "已过期（" + age.toFixed(0) + " 秒未上报）"; el.className = "muted"; return; }
+    el.textContent = age < 0.2 ? "刚刚" : age.toFixed(1) + " 秒前";
+    el.className = "ok";
+  }
+
+  function renderAll() {
+    renderStats(); renderLights(); renderFan(); renderScenes(); renderInfo(); renderPills(); renderBanner();
+  }
+  function refreshStatus() {
+    renderPills(); renderBanner(); renderStats(); renderLights(); renderFan(); renderScenes(); updateFreshText();
+  }
+
+  /* ---------- 日志 & Toast ---------- */
+  function addLog(label, ok, detail) {
+    S.logs.unshift({ t: new Date(), label: label, ok: ok, detail: detail });
+    if (S.logs.length > 30) S.logs.length = 30;
+    renderLog();
+  }
+  function renderLog() {
+    var list = $("log-list");
+    if (!S.logs.length) { list.innerHTML = '<li class="log-empty">暂无操作记录，点击上方开关或档位试试。</li>'; return; }
+    var html = "";
+    for (var i = 0; i < S.logs.length; i++) {
+      var it = S.logs[i];
+      html += '<li class="' + (it.ok ? "ok" : "fail") + '"><span class="t">' + hms(it.t) + '</span><span class="dot"></span>' +
+        '<span class="what">' + escapeHtml(it.label) + '</span><span class="res">' + (it.ok ? "✓ " : "✗ ") + escapeHtml(it.detail) + '</span></li>';
+    }
+    list.innerHTML = html;
+  }
+  function toastMsg(text, kind) {
+    var box = $("toasts");
+    var el = document.createElement("div");
+    el.className = "toast " + (kind || "");
+    el.textContent = text;
+    box.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2600);
+  }
+
+  /* ============================================================
+     9) 交互绑定
+     ============================================================ */
+  var busy = {};   // 防止同一控件连点重复下发
+  function guard(key, fn) {
+    if (busy[key]) return;
+    busy[key] = true;
+    Promise.resolve(fn()).then(function () { setTimeout(function () { busy[key] = false; }, 250); },
+      function () { busy[key] = false; });
+  }
+
+  // 灯光开关
+  ["living", "bedroom", "ambient"].forEach(function (room) {
+    $("sw-" + room).addEventListener("change", function (ev) {
+      var on = ev.target.checked;
+      if (!S.snap) return;
+      ev.target.checked = !!S.snap.rooms[room].on; // 等回执后再显示真实状态
+      guard("sw-" + room, function () {
+        var label = ROOM_LABEL[room] + (on ? " 开" : " 关") + (room === "ambient" && S.snap.ambient.mode === "auto" ? "（光敏自动）" : "");
+        return setRoomLight(room, on, S.snap.rooms[room].brightness, null, label);
+      });
+    });
+    // 亮度滑块：拖动时只更新读数，松手(change)才下发
+    $("br-" + room).addEventListener("input", function (ev) {
+      var v = clamp(ev.target.value, 1, 100);
+      ev.target.style.setProperty("--p", v + "%");
+      $("out-" + room).textContent = v + "%";
+    });
+    $("br-" + room).addEventListener("change", function (ev) {
+      if (!S.snap) return;
+      var v = clamp(ev.target.value, 1, 100);
+      var cur = S.snap.rooms[room];
+      guard("br-" + room, function () {
+        return setRoomLight(room, cur.on, v, null, ROOM_LABEL[room] + " 亮度 " + v + "%");
+      });
+    });
+  });
+
+  // 夜灯 手动 / 光敏自动
+  document.querySelectorAll("[data-amb-mode]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (!S.snap) return;
+      var mode = btn.getAttribute("data-amb-mode");
+      var cur = S.snap.ambient;
+      if (cur.mode === mode) return;
+      guard("amb-mode", function () {
+        return setRoomLight("ambient", cur.on, cur.brightness, mode,
+          "夜灯 切到" + (mode === "auto" ? "光敏自动" : "手动模式"));
+      });
+    });
+  });
+
+  // 风扇
+  $("sw-fan").addEventListener("change", function (ev) {
+    var on = ev.target.checked;
+    ev.target.checked = !!(S.snap && S.snap.fan.on);
+    guard("fan-sw", function () { return setFanPower(on); });
+  });
+  document.querySelectorAll("#gears .gear").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (!S.snap) return;
+      if (S.snap.autoMode) { toastMsg("高温自动模式中，先切回手动再调档位", "warn"); return; }
+      var lv = parseInt(btn.getAttribute("data-level"), 10);
+      if (S.snap.fan.on && S.snap.fan.level === lv) return;
+      guard("gear", function () { return setFanLevel(lv); });
+    });
+  });
+  $("sw-auto").addEventListener("change", function (ev) {
+    var auto = ev.target.checked;
+    ev.target.checked = !!(S.snap && S.snap.autoMode);
+    guard("fan-auto", function () { return setAutoMode(auto); });
+  });
+
+  // 场景
+  document.querySelectorAll(".scene").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var idx = parseInt(btn.getAttribute("data-scene"), 10);
+      guard("scene", function () { return applyScene(idx); });
+    });
+  });
+
+  // 重连 / 设置
+  $("btn-reconnect").addEventListener("click", function () {
+    var b = $("btn-reconnect");
+    b.classList.add("spin"); setTimeout(function () { b.classList.remove("spin"); }, 1500);
+    net.retry = 0; net.connect(); toastMsg("正在重新连接云端…", "");
+  });
+  $("banner-retry").addEventListener("click", function () { net.retry = 0; net.connect(); });
+  $("adv-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var v = $("adv-wss").value.trim();
+    if (!/^wss?:\/\/\S+$/i.test(v)) { toastMsg("地址需以 wss:// 或 ws:// 开头", "bad"); return; }
+    cfg.wss = v;
+    try { localStorage.setItem(CFG_KEY, JSON.stringify({ wss: v })); } catch (e) {}
+    renderInfo(); net.retry = 0; net.connect(); toastMsg("已保存 Broker 地址，正在重连…", "ok");
+  });
+
+  /* ============================================================
+     10) 定时刷新（时钟 / 在线判断 / 横幅）
+     ============================================================ */
+  var startedAt = Date.now();
+  var lastFresh = null;
+  setInterval(function () {
+    var d = new Date();
+    $("clock").textContent = pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }, 1000);
+  setInterval(function () {
+    var f = net.online && isFresh();
+    if (f !== lastFresh) { lastFresh = f; refreshStatus(); }
+    else { updateFreshText(); renderBanner(); }
+  }, 500);
+
+  // 回到前台 / 网络恢复时，如已断开则立即重连
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && !net.online) { net.retry = 0; net.connect(); }
+  });
+  window.addEventListener("online", function () { if (!net.online) { net.retry = 0; net.connect(); } });
+
+  /* ============================================================
+     11) 启动
+     ============================================================ */
+  renderAll(); renderLog();
+  net.connect();
+
+  // 调试 / 自检钩子（不影响页面）
+  window.__dh = {
+    S: S, net: net, cfg: cfg, decodeSnapshot: decodeSnapshot, parseReply: parseReply,
+    isFresh: isFresh, setRoomLight: setRoomLight, setFanPower: setFanPower,
+    setFanLevel: setFanLevel, setAutoMode: setAutoMode, applyScene: applyScene,
+    sendCall: sendCall, TOPIC_BASE: TOPIC_BASE
+  };
+})();
+</script>
+</body>
+</html>
