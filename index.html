@@ -347,6 +347,12 @@ details.adv[open] summary::before { content: "▾ "; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+.rule-form fieldset {margin:12px 0 0;padding:10px 12px;border:1px solid #8499a866;border-radius:10px;display:flex;align-items:end;flex-wrap:wrap;gap:10px}
+.rule-form legend {font-weight:600;padding:0 4px}
+.rule-form label {display:grid;gap:4px;font-size:.85rem}
+.rule-form input {width:6em;padding:5px;border:1px solid #8499a888;border-radius:5px;color:inherit;background:transparent}
+.rule-status {flex-basis:100%}
 </style>
 </head>
 <body>
@@ -477,7 +483,7 @@ details.adv[open] summary::before { content: "▾ "; }
               <button type="button" id="amb-auto" data-amb-mode="auto" aria-pressed="false" disabled>光敏自动</button>
             </div>
             <span class="hint" id="amb-hint">光敏自动：天黑亮 30%，白天自动灭</span>
-          </div>
+          </div><form id="night-rule" class="rule-form"><fieldset disabled><legend>夜灯自动光感</legend><label>开灯光感 ≤ (%) <input name="low" type="number" required min="0" max="100" step="1"></label><label>关灯光感 ≥ (%) <input name="high" type="number" required min="0" max="100" step="1"></label><button class="btn" type="submit">保存设置</button><small class="rule-status" aria-live="polite"></small></fieldset></form>
         </div>
       </section>
 
@@ -507,11 +513,12 @@ details.adv[open] summary::before { content: "▾ "; }
 
         <div class="fan-auto">
           <div class="txt">
-            <b>高温自动</b>
-            <span id="auto-hint">室温 ≥ 20.5 ℃ 自动开风扇（2 档 40%），≤ 19.5 ℃ 自动关；手动模式不受温度影响</span>
+            <b>温度自动</b>
+            <span id="auto-hint">连接设备后显示当前运行规则</span>
           </div>
-          <label class="switch"><input type="checkbox" id="sw-auto" aria-label="高温自动模式"><span class="track"></span></label>
+          <label class="switch"><input type="checkbox" id="sw-auto" aria-label="温度自动模式"><span class="track"></span></label>
         </div>
+<form id="fan-rule" class="rule-form"><fieldset disabled><legend>风扇自动运行温区</legend><label>最低温度 (℃) <input name="low" type="number" required min="0" max="50" step="1"></label><label>最高温度 (℃) <input name="high" type="number" required min="0" max="50" step="1"></label><button class="btn" type="submit">保存设置</button><small class="rule-status" aria-live="polite"></small></fieldset></form>
       </section>
     </div>
 
@@ -708,7 +715,11 @@ details.adv[open] summary::before { content: "▾ "; }
     function u16(o) { return b[o] | (b[o + 1] << 8); }
     function s16(o) { return (u16(o) << 16) >> 16; }
     var flags = u16(0);
-    if (b[34] !== 0 || b[35] !== 0) return null;
+    var rules = null;
+    if (b[11]) {
+      if (b[11] > 2 || b[34] >= b[35] || b[35] > 100 || b[25] >= b[29] || b[29] > 50) return null;
+      rules = {night: [b[34], b[35]], fan: [b[25], b[29]], fan_custom: b[11] === 2};
+    } else if (b[34] || b[35]) return null;
     if (b[2] < 1 || b[2] > 100 || b[4] > 5 || b[5] > 100 || b[6] > 6) return null;
     var thValid = (flags & 0x0008) !== 0, ltValid = (flags & 0x0010) !== 0, ntcValid = (flags & 0x0200) !== 0;
     var living = { on: !!b[22], brightness: b[23] };
@@ -716,7 +727,7 @@ details.adv[open] summary::before { content: "▾ "; }
     var ambient = { on: !!b[30], brightness: b[31], mode: b[32] === 1 ? "auto" : "manual" };
     if (living.on !== !!(flags & 0x0001) || living.brightness !== b[2]) return null;
     return {
-      living: living, bedroom: bedroom, ambient: ambient,
+      auto_rules: rules, living: living, bedroom: bedroom, ambient: ambient,
       rooms: { living: living, bedroom: bedroom, ambient: ambient },
       fan: { on: !!(flags & 0x0002), level: b[4], speedPct: b[5], windMode: b[6] },
       autoMode: !!(flags & 0x0004),
@@ -871,6 +882,15 @@ details.adv[open] summary::before { content: "▾ "; }
     if (r.kind === "OK") {
       var snap = decodeSnapshot(r.arg);
       if (snap) { S.snap = snap; S.lastStateAt = Date.now(); S.offlineFlag = false; renderAll(); }
+      if (p.meta.rule) {
+        var expected = p.meta.rule, rules = snap && snap.auto_rules;
+        if (!rules || rules[expected.key][0] !== expected.low || rules[expected.key][1] !== expected.high ||
+            (expected.key === "fan" && !rules.fan_custom)) {
+          addLog(p.meta.label, false, "设备回执与设置不一致");
+          p.resolve(false);
+          return;
+        }
+      }
       addLog(p.meta.label, true, ms + " ms");
       p.resolve(true);
     } else {
@@ -916,7 +936,7 @@ details.adv[open] summary::before { content: "▾ "; }
     return sendCall(3, [1, lv, -1, 0], { label: "风扇 " + lv + " 档（" + GEAR_PCT[lv] + "%）" });
   }
   function setAutoMode(auto) {
-    return sendCall(5, [auto ? 1 : 0, -1, -1, -1], { label: auto ? "风扇 切到高温自动" : "风扇 切回手动" });
+    return sendCall(5, [auto ? 1 : 0, -1, -1, -1], { label: auto ? "风扇 切到温度自动" : "风扇 切回手动" });
   }
   function applyScene(idx) {
     idx = clamp(idx, 0, 3);
@@ -1024,6 +1044,7 @@ details.adv[open] summary::before { content: "▾ "; }
 
   function renderFan() {
     var s = S.snap, fresh = canControl();
+    renderRules(s && s.auto_rules, fresh);
     var fan = s ? s.fan : null, auto = !!(s && s.autoMode);
     var gears = document.querySelectorAll("#gears .gear");
     for (var i = 0; i < gears.length; i++) {
@@ -1037,16 +1058,21 @@ details.adv[open] summary::before { content: "▾ "; }
     $("sw-auto").disabled = !fresh;
     if (!s) { $("fan-big").textContent = "--"; $("fan-sub").textContent = "等待设备上报…"; return; }
     // 回差 ±0.5℃，阈值直接取快照 field（s[18]，单位 0.1℃），STM32 改阈值页面自动跟着变
-    var th = (typeof s.threshold === "number" && s.threshold >= 1) ? s.threshold : 20;
+    var th = (typeof s.threshold === "number" && s.threshold >= 1) ? s.threshold : 25;
     var onT = (th + 0.5).toFixed(1), offT = (th - 0.5).toFixed(1);
     var hint = $("auto-hint");
     if (hint && hint.getAttribute("data-th") !== String(th)) {
       hint.setAttribute("data-th", String(th));
       hint.textContent = "室温 ≥ " + onT + " ℃ 自动开风扇（2 档 40%），≤ " + offT + " ℃ 自动关；手动模式不受温度影响";
     }
+    var custom = s.auto_rules && s.auto_rules.fan_custom;
+    if (custom) {
+      hint.removeAttribute("data-th");
+      hint.textContent = "温区内自动开，区间外自动关";
+    }
     if (auto) {
       $("fan-big").textContent = fan.on ? fan.level + " 档" : "待机";
-      $("fan-sub").textContent = "高温自动 · " + (fan.on ? fan.speedPct + "% · " : "") + "≥" + onT + "℃ 开 ≤" + offT + "℃ 关";
+      $("fan-sub").textContent = "温度自动 · " + (fan.on ? fan.speedPct + "% · " : "") + (custom ? s.auto_rules.fan.join("–") + "℃ 开" : "≥" + onT + "℃ 开 ≤" + offT + "℃ 关");
     } else if (fan.on) {
       $("fan-big").textContent = fan.level + " 档";
       $("fan-sub").textContent = fan.speedPct + "% · " + (WIND_NAME[fan.windMode] || "正常风");
@@ -1172,7 +1198,7 @@ details.adv[open] summary::before { content: "▾ "; }
   document.querySelectorAll("#gears .gear").forEach(function (btn) {
     btn.addEventListener("click", function () {
       if (!S.snap) return;
-      if (S.snap.autoMode) { toastMsg("高温自动模式中，先切回手动再调档位", "warn"); return; }
+      if (S.snap.autoMode) { toastMsg("温度自动模式中，先切回手动再调档位", "warn"); return; }
       var lv = parseInt(btn.getAttribute("data-level"), 10);
       if (S.snap.fan.on && S.snap.fan.level === lv) return;
       guard("gear", function () { return setFanLevel(lv); });
@@ -1199,6 +1225,54 @@ details.adv[open] summary::before { content: "▾ "; }
     net.retry = 0; net.connect(); toastMsg("正在重新连接云端…", "");
   });
   $("banner-retry").addEventListener("click", function () { net.retry = 0; net.connect(); });
+
+function renderRules(rules, online) {
+  for (const key of ["night", "fan"]) {
+    const form = $(key + "-rule");
+    const pair = rules && rules[key];
+    const enabled = online && !!pair;
+    form.querySelector("fieldset").disabled = !enabled || !!form.saving;
+    const status = form.querySelector(".rule-status");
+    if (!enabled) {
+      status.textContent = online ? "设备固件尚未支持自定义规则" : "等候设备连接";
+      continue;
+    }
+    if (form.devicePair !== pair.join(",")) {
+      form.elements.low.value = pair[0];
+      form.elements.high.value = pair[1];
+      form.devicePair = pair.join(",");
+    }
+    status.textContent = key === "night"
+      ? "设备设置：≤ " + pair[0] + "% 开，≥ " + pair[1] + "% 关，中间保持原状态"
+      : rules.fan_custom ? "设备设置：" + pair.join(" 至 ") + " ℃（含边界）开，区间外关"
+      : "设备当前使用默认高温规则，保存后按温区运行";
+  }
+}
+for (const key of ["night", "fan"]) {
+  const form = $(key + "-rule");
+  form.addEventListener("input", () => form.elements.high.setCustomValidity(""));
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const low = form.elements.low.valueAsNumber, high = form.elements.high.valueAsNumber;
+    if (low >= high) {
+      form.elements.high.setCustomValidity("上限必须高于下限");
+      form.reportValidity();
+      return;
+    }
+    if (!canControl()) return;
+    form.saving = true;
+    form.querySelector("fieldset").disabled = true;
+    try {
+      const ok = await sendCall(10, [key === "fan" ? 1 : 0, low, high, -1],
+        {label: key === "fan" ? "保存风扇温区" : "保存夜灯光感", rule: {key, low, high}});
+      toastMsg(ok ? "设备已保存" : "保存未确认，请查看操作日志", ok ? "ok" : "bad");
+    } finally {
+      form.saving = false;
+      renderFan();
+    }
+  });
+}
+
   $("adv-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var v = $("adv-wss").value.trim();
